@@ -29,11 +29,11 @@ def init():
         cols=[r[1] for r in c.execute("PRAGMA table_info(api_keys)")]
         if "api_key_enc" not in cols: c.execute("ALTER TABLE api_keys ADD COLUMN api_key_enc TEXT")
         if "api_secret_enc" not in cols: c.execute("ALTER TABLE api_keys ADD COLUMN api_secret_enc TEXT")
-        # demo admin: admin@oracle.local / admin12345 (change immediately)
-        if not c.execute("SELECT id FROM users WHERE email='admin@oracle.local'").fetchone():
+        admin_email=os.getenv("ADMIN_EMAIL"); admin_pw=os.getenv("ADMIN_PASSWORD")
+        if admin_email and admin_pw and not c.execute("SELECT id FROM users WHERE email=?",(admin_email,)).fetchone():
             salt = secrets.token_hex(16)
             c.execute("INSERT INTO users(email,pw,salt,role,created) VALUES(?,?,?,?,?)",
-                      ("admin@oracle.local", hash_pw("admin12345", salt), salt, "admin", int(time.time())))
+                      (admin_email, hash_pw(admin_pw, salt), salt, "admin", int(time.time())))
 def hash_pw(pw, salt):
     return hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), 200_000).hex()
 

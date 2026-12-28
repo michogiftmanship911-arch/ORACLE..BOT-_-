@@ -12,7 +12,6 @@ uvicorn app.main:app --reload
 ```
 Open http://localhost:8000
 
-Demo admin: `admin@oracle.local` / `admin12345` — change immediately. Register a normal user for demo trading.
 
 ## Docker
 ```bash
