@@ -347,3 +347,39 @@ def admin_users(authorization: str | None = Header(None)):
 
 @app.get("/api/health")
 def health(): return {"ok": True, "app": "ORACLE..BOT", "mode": "demo-first"}
+
+@app.get("/api/binance/public/{symbol}")
+async def binance_public(symbol: str):
+    symbol=symbol.upper()
+    async with httpx.AsyncClient(timeout=15) as client:
+        r=await client.get("https://api.binance.com/api/v3/klines",params={"symbol":symbol,"interval":"1h","limit":120})
+        t=await client.get("https://api.binance.com/api/v3/ticker/24hr",params={"symbol":symbol})
+    if r.status_code!=200: raise HTTPException(502,"Binance public market unavailable")
+    candles=[{"t":int(x[0]/1000),"o":float(x[1]),"h":float(x[2]),"l":float(x[3]),"c":float(x[4]),"v":float(x[5])} for x in r.json()]
+    closes=[c["c"] for c in candles]
+    return {"symbol":symbol,"price":closes[-1],"candles":candles,"rsi":round(rsi(closes),2),"ticker":t.json() if t.status_code==200 else {}}
+
+@app.get("/api/live/balance")
+async def live_balance(authorization: str | None = Header(None)):
+    u=current(authorization)
+    with db() as c: keys=c.execute("SELECT * FROM api_keys WHERE user_id=?",(u["id"],)).fetchone()
+    if not keys or not keys["api_secret_enc"]: raise HTTPException(400,"Verify Binance keys with ENCRYPTION_KEY set first")
+    f=fernet(); api_key=f.decrypt(keys["api_key_enc"].encode()).decode(); api_secret=f.decrypt(keys["api_secret_enc"].encode()).decode()
+    url=signed_binance("GET","/api/v3/account",api_key,api_secret,{})
+    async with httpx.AsyncClient(timeout=20) as client: r=await client.get(url,headers={"X-MBX-APIKEY":api_key})
+    data=r.json() if r.headers.get("content-type","").startswith("application/json") else {"text":r.text}
+    balances=[b for b in data.get("balances",[]) if float(b.get("free",0))+float(b.get("locked",0))>0] if isinstance(data,dict) else []
+    return {"status":r.status_code,"canTrade":data.get("canTrade") if isinstance(data,dict) else None,"balances":balances}
+
+@app.get("/api/backtest/{symbol}")
+def backtest(symbol: str, tp_pct: float = 50):
+    m=market(symbol.upper()); closes=[c["c"] for c in m["candles"]]
+    balance=10000.0; start=balance; trades=0; wins=0
+    for i in range(35,len(closes)-1):
+        window=closes[:i+1]; signal="BUY" if rsi(window)<35 else "SELL" if rsi(window)>65 else "HOLD"
+        if signal=="HOLD": continue
+        change=(closes[i+1]-closes[i])/closes[i]
+        pnl=balance*0.01*(change*10 if signal=="BUY" else -change*10)
+        balance+=pnl; trades+=1; wins+=int(pnl>0)
+        if balance<=start*0.8 or balance>=start*(1+tp_pct/100): break
+    return {"symbol":symbol.upper(),"start":start,"end":round(balance,2),"trades":trades,"win_rate":round(wins/trades*100,1) if trades else 0,"note":"Backtest is simulation, not profit guarantee"}
