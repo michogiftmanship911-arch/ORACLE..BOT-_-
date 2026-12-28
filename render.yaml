@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: oracle-bot
+    env: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: ENABLE_LIVE_TRADING
+        value: "false"
+      - key: BINANCE_BASE_URL
+        value: https://testnet.binance.vision
+      - key: MAX_LIVE_QUOTE_USDT
+        value: "25"
